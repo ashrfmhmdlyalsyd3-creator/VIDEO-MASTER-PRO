@@ -65,6 +65,27 @@ class AppTest {
         assertTrue(output.length() > 1000)
     }
 
+    @Test fun aiEnhancesVideo() {
+        val clip = sample()
+        val composition = AiVideo.build(context, clip.uri, 0, 400, 160, { false }) { _, _ -> }!!
+        val output = File(context.cacheDir, "ai.mp4")
+        output.delete()
+        val latch = CountDownLatch(1)
+        var error: Exception? = null
+        instrumentation.runOnMainSync {
+            buildTransformer(context, 0, false).addListener(object : Transformer.Listener {
+                override fun onCompleted(composition: Composition, exportResult: ExportResult) = latch.countDown()
+                override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
+                    error = exportException
+                    latch.countDown()
+                }
+            }).build().start(composition, output.absolutePath)
+        }
+        assertTrue("export timed out", latch.await(200, TimeUnit.SECONDS))
+        assertNull(error?.cause?.toString(), error)
+        assertTrue(output.length() > 1000)
+    }
+
     @Test fun screenshots() {
         val project = Project("demo", "demo")
         val clip = sample()

@@ -2,10 +2,13 @@
 
 package com.videomaster.pro
 
+import android.app.AlertDialog
 import android.graphics.Color
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
+import android.view.WindowManager
 import android.widget.*
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
@@ -20,6 +23,7 @@ class EnhanceVideoActivity : ComponentActivity() {
     private var strength = 0.6f
     private var showAfter = true
     private var compress = false
+    @Volatile private var cancelled = false
 
     private val pick = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@registerForActivityResult
@@ -47,6 +51,7 @@ class EnhanceVideoActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        cancelled = true
         release()
         super.onDestroy()
     }
@@ -70,6 +75,7 @@ class EnhanceVideoActivity : ComponentActivity() {
 
         root.addView(label("${current.width}×${current.height}", 13f, Color.GRAY))
         if (!compress) {
+            root.addView(button(getString(R.string.ai_video)) { aiOptions(current) })
             val title = label("", 14f)
             fun name() { title.text = "${getString(R.string.strength)}: ${(strength * 100).toInt()}%" }
             name()
@@ -116,6 +122,75 @@ class EnhanceVideoActivity : ComponentActivity() {
             runExport(composition, false, (sourceBitrate(current) * factor).toInt(), true) { show() }
         })
         preview()
+    }
+
+    private fun aiOptions(current: Clip) {
+        player?.pause()
+        val box = column().apply { setPadding(dp(16), dp(8), dp(16), dp(8)) }
+        box.addView(label(getString(R.string.ai_video_hint), 13f, Color.GRAY))
+        val startTitle = label("", 14f)
+        val start = SeekBar(this)
+        start.max = (maxOf(0L, current.durationMs - 1000) / 100).toInt()
+        fun name() { startTitle.text = "${getString(R.string.start)}: ${start.progress / 10f}s" }
+        name()
+        start.setOnSeekBarChangeListener(listener { name() })
+        box.addView(startTitle)
+        box.addView(start)
+        fun spinner(title: Int, items: List<String>, selection: Int): Spinner {
+            box.addView(label(getString(title), 14f))
+            val spinner = Spinner(this)
+            spinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, items)
+            spinner.setSelection(selection)
+            box.addView(spinner)
+            return spinner
+        }
+        val lengths = listOf(3, 5, 10)
+        val length = spinner(R.string.length, lengths.map { "${it}s" }, 0)
+        val sides = listOf(320, 480)
+        val size = spinner(R.string.quality, listOf("HD (1280)", "Full HD (1920)"), 0)
+        dialog(R.string.ai_video, box) {
+            val from = start.progress * 100L
+            val duration = minOf(lengths[length.selectedItemPosition] * 1000L, current.durationMs - from)
+            runAi(current, from, duration, sides[size.selectedItemPosition])
+        }
+    }
+
+    private fun runAi(current: Clip, startMs: Long, lengthMs: Long, maxSide: Int) {
+        release()
+        cancelled = false
+        val text = label(getString(R.string.working), 14f)
+        val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
+        val box = column().apply { setPadding(dp(16), dp(8), dp(16), dp(8)); addView(text); addView(bar) }
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val waiting = AlertDialog.Builder(this).setTitle(R.string.ai_video).setView(box).setCancelable(false)
+            .setNegativeButton(R.string.cancel) { _, _ -> cancelled = true; show() }
+            .show()
+        val began = SystemClock.elapsedRealtime()
+        Thread {
+            val outcome = runCatching {
+                AiVideo.build(applicationContext, current.uri, startMs, lengthMs, maxSide, { cancelled }) { done, total ->
+                    val minutes = (SystemClock.elapsedRealtime() - began) * (total - done) / done / 60_000 + 1
+                    runOnUiThread {
+                        bar.progress = done * 100 / total
+                        text.text = getString(R.string.frames_left, done, total, minutes.toInt())
+                    }
+                }
+            }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                waiting.dismiss()
+                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                if (cancelled) return@runOnUiThread
+                val composition = outcome.getOrNull()
+                if (composition == null) {
+                    message(getString(R.string.failed), outcome.exceptionOrNull()?.message ?: "")
+                    show()
+                } else runExport(composition, false) {
+                    AiVideo.folder(this).deleteRecursively()
+                    show()
+                }
+            }
+        }.start()
     }
 
     private fun sourceBitrate(current: Clip): Int {

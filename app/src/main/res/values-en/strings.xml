@@ -79,4 +79,8 @@
     <string name="position">Position</string>
     <string name="subtitles">Subtitles</string>
     <string name="add_subtitle">+ Add subtitle line</string>
+    <string name="ai_video">AI enhance</string>
+    <string name="ai_video_hint">Short parts only. It can take many minutes and uses battery; the output is 15 fps. Keep the app open.</string>
+    <string name="length">Length</string>
+    <string name="frames_left">Frame %1$d of %2$d • about %3$d min left</string>
 </resources>

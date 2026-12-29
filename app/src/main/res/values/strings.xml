@@ -79,4 +79,8 @@
     <string name="position">الموضع</string>
     <string name="subtitles">ترجمة</string>
     <string name="add_subtitle">+ إضافة سطر ترجمة</string>
+    <string name="ai_video">تحسين بالذكاء الاصطناعي</string>
+    <string name="ai_video_hint">للمقاطع القصيرة فقط. قد يستغرق دقائق طويلة ويستهلك البطارية، والناتج بمعدل 15 إطارًا. أبقِ التطبيق مفتوحًا.</string>
+    <string name="length">المدة</string>
+    <string name="frames_left">الإطار %1$d من %2$d • المتبقي نحو %3$d دقيقة</string>
 </resources>
