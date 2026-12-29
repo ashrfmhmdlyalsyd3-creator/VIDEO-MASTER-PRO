@@ -19,7 +19,9 @@ data class Clip(
     var saturation: Float = 0f,
     var filter: Int = 0,
     var text: String = "",
-    var muted: Boolean = false
+    var muted: Boolean = false,
+    var sharpen: Float = 0f,
+    var effect: Int = 0
 )
 
 class Project(val id: String, var name: String) {
@@ -35,7 +37,8 @@ class Project(val id: String, var name: String) {
                 .put("w", c.width).put("h", c.height).put("speed", c.speed.toDouble()).put("rotation", c.rotation)
                 .put("brightness", c.brightness.toDouble()).put("contrast", c.contrast.toDouble())
                 .put("saturation", c.saturation.toDouble()).put("filter", c.filter)
-                .put("text", c.text).put("muted", c.muted))
+                .put("text", c.text).put("muted", c.muted)
+                .put("sharpen", c.sharpen.toDouble()).put("effect", c.effect))
         }
         val json = JSONObject().put("name", name).put("ratio", ratio.toDouble()).put("clips", array)
         music?.let { json.put("music", it) }
@@ -71,7 +74,8 @@ class Project(val id: String, var name: String) {
                     o.getInt("w"), o.getInt("h"), o.getDouble("speed").toFloat(), o.getInt("rotation"),
                     o.getDouble("brightness").toFloat(), o.getDouble("contrast").toFloat(),
                     o.getDouble("saturation").toFloat(), o.getInt("filter"),
-                    o.getString("text"), o.getBoolean("muted")))
+                    o.getString("text"), o.getBoolean("muted"),
+                    o.optDouble("sharpen", 0.0).toFloat(), o.optInt("effect", 0)))
             }
             return project
         }

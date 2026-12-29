@@ -2,49 +2,30 @@
 
 package com.videomaster.pro
 
-import android.app.AlertDialog
-import android.content.ContentValues
 import android.content.Intent
 import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
-import android.media.MediaMetadataRetriever
+import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
-import android.provider.MediaStore
 import android.view.Gravity
 import android.view.View
-import android.view.WindowManager
 import android.widget.*
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.transformer.Composition
-import androidx.media3.transformer.ExportException
-import androidx.media3.transformer.ExportResult
-import androidx.media3.transformer.ProgressHolder
-import androidx.media3.transformer.Transformer
 import androidx.media3.ui.PlayerView
-import java.io.File
 import java.text.DateFormat
 import java.util.Date
 import kotlin.math.roundToInt
-
-private const val WRAP = LinearLayout.LayoutParams.WRAP_CONTENT
-private const val MATCH = LinearLayout.LayoutParams.MATCH_PARENT
 
 class MainActivity : ComponentActivity() {
     private var project: Project? = null
     private var selected = 0
     private var player: ExoPlayer? = null
     private var playerView: PlayerView? = null
-    private var transformer: Transformer? = null
-    private val handler = Handler(Looper.getMainLooper())
+    private var template = 0
 
     private val pickVideos = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isEmpty()) return@registerForActivityResult
@@ -56,6 +37,7 @@ class MainActivity : ComponentActivity() {
             System.currentTimeMillis().toString(),
             DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date()))
         target.clips.addAll(clips)
+        applyTemplate(target)
         target.save(this)
         project = target
         showEditor()
@@ -70,6 +52,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val pickForAudio = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val clip = uri?.let { readClip(it) } ?: return@registerForActivityResult
+        val temp = Project("audio", "audio").apply { clips.add(clip) }
+        composition(temp, 360, 0, true)?.let { runExport(it, true) {} }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -77,14 +65,21 @@ class MainActivity : ComponentActivity() {
                 if (project != null) showHome() else finish()
             }
         })
-        val openId = savedInstanceState?.getString("project")
+        template = savedInstanceState?.getInt("template") ?: 0
+        val openId = savedInstanceState?.getString("project") ?: intent.getStringExtra("project")
         project = Project.all(this).firstOrNull { it.id == openId }
         if (project != null) showEditor() else showHome()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (project == null) showHome()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString("project", project?.id)
+        outState.putInt("template", template)
     }
 
     override fun onStop() {
@@ -93,8 +88,6 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        transformer?.cancel()
-        handler.removeCallbacksAndMessages(null)
         releasePlayer()
         super.onDestroy()
     }
@@ -105,28 +98,87 @@ class MainActivity : ComponentActivity() {
         releasePlayer()
         project = null
         val root = screen()
-        root.addView(label("VIDEO MASTER PRO", 26f))
-        root.addView(button(getString(R.string.new_project)) { pickVideos.launch(arrayOf("video/*")) })
-        root.addView(label(getString(R.string.projects), 18f))
-        val list = column()
-        val projects = Project.all(this)
-        if (projects.isEmpty()) list.addView(label(getString(R.string.empty), 14f))
-        projects.forEach { item ->
-            val row = LinearLayout(this)
-            row.addView(button("${item.name}  (${item.clips.size})") {
-                project = item
-                selected = 0
-                showEditor()
-            }, LinearLayout.LayoutParams(0, WRAP, 1f))
-            row.addView(button("✕") {
-                confirm(getString(R.string.delete_q)) {
-                    Project.delete(this, item.id)
-                    showHome()
-                }
-            })
-            list.addView(row)
+        val scroll = ScrollView(this)
+        val page = column()
+        scroll.addView(page)
+        root.addView(scroll, LinearLayout.LayoutParams(MATCH, 0, 1f))
+        page.addView(label("VIDEO MASTER PRO", 24f).apply { typeface = Typeface.DEFAULT_BOLD })
+
+        val create = column().apply {
+            gravity = Gravity.CENTER
+            background = accent(20)
+            addView(ImageView(context).apply { setImageResource(R.drawable.ic_plus) }, LinearLayout.LayoutParams(dp(52), dp(52)))
+            addView(label(getString(R.string.new_project), 18f))
+            setOnClickListener { newProject(0) }
         }
-        root.addView(ScrollView(this).apply { addView(list) }, LinearLayout.LayoutParams(MATCH, 0, 1f))
+        page.addView(create, LinearLayout.LayoutParams(MATCH, dp(140)).apply { bottomMargin = dp(10) })
+
+        fun row(vararg cards: View) {
+            val line = LinearLayout(this)
+            cards.forEach {
+                it.background = shape(CARD)
+                line.addView(it, LinearLayout.LayoutParams(0, dp(92), 1f).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) })
+            }
+            page.addView(line)
+        }
+        row(iconTile(R.drawable.ic_hd, R.string.enhance_video, 34) { startActivity(Intent(this, EnhanceVideoActivity::class.java)) },
+            iconTile(R.drawable.ic_photo, R.string.enhance_photo, 34) { startActivity(Intent(this, EnhancePhotoActivity::class.java)) },
+            iconTile(R.drawable.ic_template, R.string.templates, 34) { templates() })
+        row(iconTile(R.drawable.ic_audio, R.string.extract, 34) { pickForAudio.launch(arrayOf("video/*")) },
+            iconTile(R.drawable.ic_compress, R.string.compress, 34) {
+                startActivity(Intent(this, EnhanceVideoActivity::class.java).putExtra("compress", true))
+            },
+            iconTile(R.drawable.ic_merge, R.string.merge, 34) { newProject(0) })
+
+        page.addView(label(getString(R.string.projects), 18f))
+        val projects = Project.all(this)
+        if (projects.isEmpty()) page.addView(label(getString(R.string.empty), 14f, Color.GRAY))
+        projects.chunked(3).forEach { group ->
+            val line = LinearLayout(this)
+            for (i in 0 until 3) {
+                val cell = FrameLayout(this)
+                val item = group.getOrNull(i)
+                if (item != null) {
+                    val image = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; background = shape(CARD, 10) }
+                    image.clipToOutline = true
+                    cell.addView(image, FrameLayout.LayoutParams(MATCH, MATCH))
+                    item.clips.firstOrNull()?.let { Thumbs.load(this, image, it.uri, it.startMs) }
+                    val seconds = item.clips.sumOf { ((it.endMs - it.startMs) / it.speed).toLong() } / 1000
+                    cell.addView(label("%d:%02d".format(seconds / 60, seconds % 60), 13f), FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM or Gravity.END))
+                    cell.addView(label("✕", 16f).apply {
+                        background = shape(0x99000000.toInt(), 20)
+                        gravity = Gravity.CENTER
+                        setPadding(0, 0, 0, 0)
+                        setOnClickListener {
+                            dialog(R.string.delete_q, View(context)) { Project.delete(context, item.id); showHome() }
+                        }
+                    }, FrameLayout.LayoutParams(dp(30), dp(30), Gravity.TOP or Gravity.END))
+                    cell.setOnClickListener { project = item; selected = 0; showEditor() }
+                }
+                line.addView(cell, LinearLayout.LayoutParams(0, dp(150), 1f).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) })
+            }
+            page.addView(line)
+        }
+    }
+
+    private fun newProject(chosenTemplate: Int) {
+        template = chosenTemplate
+        pickVideos.launch(arrayOf("video/*"))
+    }
+
+    private fun templates() {
+        val names = listOf(R.string.t_reel, R.string.t_cinema, R.string.t_classic, R.string.t_vivid).map { getString(it) }
+        choose(R.string.templates, names) { newProject(it + 1) }
+    }
+
+    private fun applyTemplate(target: Project) {
+        when (template) {
+            1 -> { target.ratio = 9f / 16f; target.clips.forEach { it.effect = 1 } }
+            2 -> { target.ratio = 16f / 9f; target.clips.forEach { it.effect = 3 } }
+            3 -> { target.ratio = 4f / 5f; target.clips.forEach { it.filter = 1; it.contrast = 0.15f } }
+            4 -> { target.ratio = 1f; target.clips.forEach { it.effect = 6 } }
+        }
+        template = 0
     }
 
     private fun showEditor() {
@@ -135,55 +187,75 @@ class MainActivity : ComponentActivity() {
         selected = selected.coerceIn(0, current.clips.lastIndex)
         val root = screen()
 
+        val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        top.addView(button("✕", false) { showHome() }, LinearLayout.LayoutParams(dp(48), dp(42)))
+        top.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        top.addView(button(getString(R.string.export)) { exportOptions() }, LinearLayout.LayoutParams(WRAP, dp(42)))
+        root.addView(top)
+
         val view = PlayerView(this)
-        root.addView(view, LinearLayout.LayoutParams(MATCH, 0, 1f))
+        root.addView(view, LinearLayout.LayoutParams(MATCH, 0, 1f).apply { topMargin = dp(8) })
         playerView = view
 
         val timeline = LinearLayout(this).apply { layoutDirection = View.LAYOUT_DIRECTION_LTR }
         current.clips.forEachIndexed { index, clip ->
+            val cell = FrameLayout(this)
+            cell.background = if (index == selected) accent(10) else shape(CARD, 10)
+            cell.setPadding(dp(3), dp(3), dp(3), dp(3))
+            val image = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+            cell.addView(image, FrameLayout.LayoutParams(MATCH, MATCH))
+            Thumbs.load(this, image, clip.uri, clip.startMs)
             val seconds = (clip.endMs - clip.startMs) / 1000f / clip.speed
-            val chip = button("${index + 1} • %.1fs".format(seconds)) { selected = index; showEditor() }
-            if (index != selected) chip.alpha = 0.5f
-            timeline.addView(chip)
+            cell.addView(label("%.1fs".format(seconds), 11f), FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM))
+            cell.setOnClickListener { selected = index; showEditor() }
+            timeline.addView(cell, LinearLayout.LayoutParams(dp(72), dp(64)).apply { marginEnd = dp(4) })
         }
-        root.addView(HorizontalScrollView(this).apply { addView(timeline) })
+        timeline.addView(iconTile(R.drawable.ic_plus, R.string.add) { pickVideos.launch(arrayOf("video/*")) })
+        root.addView(HorizontalScrollView(this).apply { addView(timeline); setPadding(0, dp(8), 0, dp(8)) })
 
         val tools = LinearLayout(this)
-        fun tool(text: Int, action: () -> Unit) = tools.addView(button(getString(text), action))
+        fun tool(icon: Int, text: Int, action: () -> Unit) {
+            tools.addView(iconTile(icon, text, 26, action), LinearLayout.LayoutParams(dp(70), WRAP))
+        }
         val clip = current.clips[selected]
-        tool(R.string.add) { pickVideos.launch(arrayOf("video/*")) }
-        tool(R.string.trim) { trim(clip) }
-        tool(R.string.split) { split(clip) }
-        tool(R.string.dup) { edit { current.clips.add(selected + 1, clip.copy()) } }
-        tool(R.string.left) { move(-1) }
-        tool(R.string.right) { move(1) }
-        if (current.clips.size > 1) tool(R.string.delete) { edit { current.clips.removeAt(selected) } }
-        tool(R.string.speed) {
-            slider(R.string.speed, 1, 100, (clip.speed * 10).roundToInt(), { "${it / 10f}x" }) { clip.speed = it / 10f }
+        tool(R.drawable.ic_trim, R.string.trim) { trim(clip) }
+        tool(R.drawable.ic_split, R.string.split) { split(clip) }
+        tool(R.drawable.ic_effect, R.string.effects) {
+            val names = listOf(R.string.none, R.string.zoom, R.string.shake, R.string.cinema, R.string.warm, R.string.cool, R.string.vivid)
+            choose(R.string.effects, names.map { getString(it) }) { edit { clip.effect = it } }
         }
-        tool(R.string.rotate) { edit { clip.rotation = (clip.rotation + 90) % 360 } }
-        tool(R.string.ratio) {
-            val names = arrayOf(getString(R.string.original), "9:16", "16:9", "1:1", "4:5")
-            val values = floatArrayOf(0f, 9f / 16f, 16f / 9f, 1f, 4f / 5f)
-            choose(R.string.ratio, names) { edit { current.ratio = values[it] } }
+        tool(R.drawable.ic_sharp, R.string.sharpen) {
+            slider(R.string.sharpen, 0, 100, (clip.sharpen * 100).roundToInt(), { "$it%" }) { clip.sharpen = it / 100f }
         }
-        tool(R.string.bright) { percent(R.string.bright, clip.brightness) { clip.brightness = it } }
-        tool(R.string.contrast) { percent(R.string.contrast, clip.contrast) { clip.contrast = it } }
-        tool(R.string.sat) { percent(R.string.sat, clip.saturation / 100f) { clip.saturation = it * 100f } }
-        tool(R.string.filter) {
-            val names = arrayOf(getString(R.string.none), getString(R.string.gray), getString(R.string.invert))
-            choose(R.string.filter, names) { edit { clip.filter = it } }
+        tool(R.drawable.ic_filter, R.string.filter) {
+            choose(R.string.filter, listOf(R.string.none, R.string.gray, R.string.invert).map { getString(it) }) { edit { clip.filter = it } }
         }
-        tool(R.string.text) {
+        tool(R.drawable.ic_text, R.string.text) {
             val input = EditText(this).apply { setText(clip.text) }
             dialog(R.string.text, input) { edit { clip.text = input.text.toString() } }
         }
-        tool(if (clip.muted) R.string.unmute else R.string.mute) { edit { clip.muted = !clip.muted } }
-        tool(R.string.music) { pickMusic.launch(arrayOf("audio/*")) }
-        if (current.music != null) tool(R.string.no_music) { edit { current.music = null } }
-        root.addView(HorizontalScrollView(this).apply { addView(tools) })
-
-        root.addView(button(getString(R.string.export)) { exportOptions() })
+        tool(R.drawable.ic_speed, R.string.speed) {
+            slider(R.string.speed, 1, 100, (clip.speed * 10).roundToInt(), { "${it / 10f}x" }) { clip.speed = it / 10f }
+        }
+        tool(R.drawable.ic_ratio, R.string.ratio) {
+            val names = listOf(getString(R.string.original), "9:16", "16:9", "1:1", "4:5")
+            val values = floatArrayOf(0f, 9f / 16f, 16f / 9f, 1f, 4f / 5f)
+            choose(R.string.ratio, names) { edit { current.ratio = values[it] } }
+        }
+        tool(R.drawable.ic_rotate, R.string.rotate) { edit { clip.rotation = (clip.rotation + 90) % 360 } }
+        tool(R.drawable.ic_sun, R.string.bright) { percent(R.string.bright, clip.brightness) { clip.brightness = it } }
+        tool(R.drawable.ic_contrast, R.string.contrast) { percent(R.string.contrast, clip.contrast) { clip.contrast = it } }
+        tool(R.drawable.ic_drop, R.string.sat) { percent(R.string.sat, clip.saturation / 100f) { clip.saturation = it * 100f } }
+        tool(R.drawable.ic_audio, R.string.music) { pickMusic.launch(arrayOf("audio/*")) }
+        if (current.music != null) tool(R.drawable.ic_delete, R.string.no_music) { edit { current.music = null } }
+        tool(if (clip.muted) R.drawable.ic_volume else R.drawable.ic_mute, if (clip.muted) R.string.unmute else R.string.mute) {
+            edit { clip.muted = !clip.muted }
+        }
+        tool(R.drawable.ic_copy, R.string.dup) { edit { current.clips.add(selected + 1, clip.copy()) } }
+        tool(R.drawable.ic_prev, R.string.left) { move(-1) }
+        tool(R.drawable.ic_next, R.string.right) { move(1) }
+        if (current.clips.size > 1) tool(R.drawable.ic_delete, R.string.delete) { edit { current.clips.removeAt(selected) } }
+        root.addView(HorizontalScrollView(this).apply { addView(tools); background = shape(CARD) })
         preview(current, clip)
     }
 
@@ -304,110 +376,7 @@ class MainActivity : ComponentActivity() {
             return message(getString(R.string.failed), e.message ?: "")
         } ?: return toast(R.string.nothing)
         releasePlayer() // free the decoders for the export
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        val output = File(cacheDir, if (audioOnly) "export.m4a" else "export.mp4")
-        output.delete()
-
-        val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
-        val waiting = AlertDialog.Builder(this)
-            .setTitle(R.string.exporting)
-            .setView(bar)
-            .setCancelable(false)
-            .setNegativeButton(R.string.cancel) { _, _ ->
-                transformer?.cancel()
-                finishExport(output)
-            }
-            .show()
-
-        val job = Transformer.Builder(this)
-            .addListener(object : Transformer.Listener {
-                override fun onCompleted(composition: Composition, exportResult: ExportResult) {
-                    // Copy off the main thread: large videos would freeze the screen.
-                    Thread {
-                        val result = runCatching { saveToGallery(output, audioOnly) }
-                        handler.post {
-                            waiting.dismiss()
-                            // The device encoder may lower the size, so report the real one.
-                            val size = if (audioOnly) "" else "\n${exportResult.width}×${exportResult.height}"
-                            result.fold(
-                                { message(getString(R.string.saved), size) },
-                                { message(getString(R.string.failed), it.message ?: "") })
-                            finishExport(output)
-                        }
-                    }.start()
-                }
-
-                override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
-                    waiting.dismiss()
-                    message(getString(R.string.failed), exportException.errorCodeName)
-                    finishExport(output)
-                }
-            })
-            .build()
-        transformer = job
-        try {
-            job.start(composition, output.absolutePath)
-        } catch (e: Exception) {
-            waiting.dismiss()
-            message(getString(R.string.failed), e.message ?: "")
-            finishExport(output)
-            return
-        }
-
-        val holder = ProgressHolder()
-        handler.post(object : Runnable {
-            override fun run() {
-                if (transformer !== job || !waiting.isShowing) return
-                job.getProgress(holder)
-                bar.progress = holder.progress
-                handler.postDelayed(this, 300)
-            }
-        })
-    }
-
-    private fun finishExport(output: File) {
-        transformer = null
-        output.delete()
-        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        showEditor()
-    }
-
-    private fun saveToGallery(file: File, audioOnly: Boolean) {
-        val collection = if (audioOnly) MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-        else MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-        val values = ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, "VMP_${System.currentTimeMillis()}.${file.extension}")
-            put(MediaStore.MediaColumns.MIME_TYPE, if (audioOnly) "audio/mp4" else "video/mp4")
-            put(MediaStore.MediaColumns.RELATIVE_PATH, if (audioOnly) "Music/VideoMasterPro" else "Movies/VideoMasterPro")
-        }
-        val uri = contentResolver.insert(collection, values) ?: error("MediaStore insert failed")
-        contentResolver.openOutputStream(uri)!!.use { out -> file.inputStream().use { it.copyTo(out) } }
-    }
-
-    // ---------- Helpers ----------
-
-    private fun keepAccess(uri: Uri) {
-        runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-    }
-
-    private fun readClip(uri: Uri): Clip? {
-        keepAccess(uri)
-        val retriever = MediaMetadataRetriever()
-        return try {
-            retriever.setDataSource(this, uri)
-            fun read(key: Int) = retriever.extractMetadata(key)?.toLongOrNull() ?: 0L
-            val duration = read(MediaMetadataRetriever.METADATA_KEY_DURATION)
-            var width = read(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH).toInt()
-            var height = read(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT).toInt()
-            val turn = read(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION).toInt()
-            if (turn == 90 || turn == 270) width = height.also { height = width }
-            if (duration <= 0 || width <= 0 || height <= 0) null
-            else Clip(uri.toString(), 0, duration, duration, width, height)
-        } catch (e: Exception) {
-            null
-        } finally {
-            retriever.release()
-        }
+        runExport(composition, audioOnly) { showEditor() }
     }
 
     private fun releasePlayer() {
@@ -415,71 +384,4 @@ class MainActivity : ComponentActivity() {
         player?.release()
         player = null
     }
-
-    private fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
-
-    private fun column() = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        setPadding(dp(8), dp(8), dp(8), dp(8))
-    }
-
-    private fun screen(): LinearLayout {
-        val root = column()
-        root.background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-            intArrayOf(Color.BLACK, Color.parseColor("#1A0B2E"), Color.BLACK))
-        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            view.setPadding(bars.left + dp(8), bars.top + dp(8), bars.right + dp(8), bars.bottom + dp(8))
-            insets
-        }
-        setContentView(root)
-        return root
-    }
-
-    private fun label(value: String, size: Float) = TextView(this).apply {
-        text = value
-        textSize = size
-        setTextColor(Color.WHITE)
-        gravity = Gravity.CENTER
-        setPadding(dp(8), dp(8), dp(8), dp(8))
-    }
-
-    private fun button(value: String, action: () -> Unit) = Button(this).apply {
-        text = value
-        isAllCaps = false
-        setTextColor(Color.WHITE)
-        background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-            intArrayOf(Color.parseColor("#7C3AED"), Color.parseColor("#DB2777"))).apply { cornerRadius = dp(14).toFloat() }
-        setPadding(dp(14), 0, dp(14), 0)
-        layoutParams = LinearLayout.LayoutParams(WRAP, WRAP).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) }
-        setOnClickListener { action() }
-    }
-
-    private fun listener(changed: (Int) -> Unit) = object : SeekBar.OnSeekBarChangeListener {
-        override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) = changed(progress)
-        override fun onStartTrackingTouch(seekBar: SeekBar?) {}
-        override fun onStopTrackingTouch(seekBar: SeekBar?) {}
-    }
-
-    private fun dialog(title: Int, view: View, done: () -> Unit) {
-        AlertDialog.Builder(this).setTitle(title).setView(view)
-            .setPositiveButton(R.string.ok) { _, _ -> done() }
-            .setNegativeButton(R.string.cancel, null).show()
-    }
-
-    private fun choose(title: Int, items: Array<String>, done: (Int) -> Unit) {
-        AlertDialog.Builder(this).setTitle(title).setItems(items) { _, i -> done(i) }.show()
-    }
-
-    private fun confirm(title: String, done: () -> Unit) {
-        AlertDialog.Builder(this).setTitle(title)
-            .setPositiveButton(R.string.ok) { _, _ -> done() }
-            .setNegativeButton(R.string.cancel, null).show()
-    }
-
-    private fun message(title: String, body: String) {
-        AlertDialog.Builder(this).setTitle(title).setMessage(body).setPositiveButton(R.string.ok, null).show()
-    }
-
-    private fun toast(text: Int) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
 }

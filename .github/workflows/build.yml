@@ -1,5 +1,8 @@
 name: Build APK and AAB
-on: [push, workflow_dispatch]
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
 permissions:
   contents: write
 jobs:
@@ -11,16 +14,51 @@ jobs:
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.14.3' }
-      - run: gradle :app:assembleDebug :app:bundleRelease --stacktrace
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - name: Convert the AI model
+        run: |
+          pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu
+          pip install onnx==1.17.0
+          python tools/export_model.py
+      # One signing key across builds, so updates install over the old version.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: debug-keystore-v1
+      - name: Sample video for tests
+        run: |
+          sudo apt-get install -y ffmpeg >/dev/null || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+          mkdir -p app/src/androidTest/assets
+          ffmpeg -loglevel error -f lavfi -i testsrc=size=320x240:rate=30 -f lavfi -i sine=frequency=440 -t 3 -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest app/src/androidTest/assets/sample.mp4
+      - run: gradle :app:assembleDebug :app:assembleDebugAndroidTest -Pemulator --stacktrace
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          profile: pixel_6
+          script: bash tools/emulator_test.sh
+      - name: Keep test screenshots
+        run: |
+          cd screens
+          git init -q -b screens && git add -A
+          git -c user.name=ci -c user.email=ci@localhost commit -qm "test results of run ${{ github.run_number }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" screens
+          grep -q "^OK (" test.log
+      - run: gradle :app:assembleDebug :app:bundleRelease
       - uses: actions/upload-artifact@v4
         with:
           name: VideoMasterPro
           path: |
-            app/build/outputs/apk/debug/*.apk
+            app/build/outputs/apk/debug/app-debug.apk
             app/build/outputs/bundle/release/*.aab
       - name: Publish APK for direct download
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk VideoMasterPro.apk
-          gh release create "v0.1-build${{ github.run_number }}" VideoMasterPro.apk --title "VIDEO MASTER PRO 0.1 (test)" --notes "Test build (debug), not yet verified on a device." --latest
+          gh release create "v0.2-build${{ github.run_number }}" VideoMasterPro.apk --title "VIDEO MASTER PRO 0.2 (test)" --notes "Test build, tested on an emulator only." --latest

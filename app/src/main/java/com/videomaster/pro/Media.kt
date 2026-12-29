@@ -3,6 +3,7 @@
 package com.videomaster.pro
 
 import android.graphics.Color
+import android.graphics.Matrix
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.AbsoluteSizeSpan
@@ -18,6 +19,8 @@ import androidx.media3.common.audio.SpeedProvider
 import androidx.media3.effect.Brightness
 import androidx.media3.effect.Contrast
 import androidx.media3.effect.HslAdjustment
+import androidx.media3.effect.MatrixTransformation
+import androidx.media3.effect.RgbAdjustment
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.Presentation
 import androidx.media3.effect.RgbFilter
@@ -56,6 +59,8 @@ fun videoEffects(clip: Clip, width: Int, height: Int): List<Effect> {
     if (clip.saturation != 0f) effects.add(HslAdjustment.Builder().adjustSaturation(clip.saturation).build())
     if (clip.filter == 1) effects.add(RgbFilter.createGrayscaleFilter())
     if (clip.filter == 2) effects.add(RgbFilter.createInvertedFilter())
+    if (clip.sharpen > 0f) effects.add(Enhance(clip.sharpen))
+    effects.addAll(visualEffect(clip.effect))
     if (clip.text.isNotBlank()) {
         val text = SpannableString(clip.text)
         val flags = Spanned.SPAN_INCLUSIVE_EXCLUSIVE
@@ -66,6 +71,27 @@ fun videoEffects(clip: Clip, width: Int, height: Int): List<Effect> {
         effects.add(OverlayEffect(ImmutableList.of(overlay)))
     }
     return effects
+}
+
+/** 1 zoom, 2 shake, 3 cinematic, 4 warm, 5 cool, 6 vivid. */
+private fun visualEffect(id: Int): List<Effect> = when (id) {
+    1 -> listOf(MatrixTransformation { timeUs ->
+        val scale = 1.1f - 0.1f * kotlin.math.cos(timeUs / 1_000_000.0 * Math.PI / 2).toFloat()
+        Matrix().apply { setScale(scale, scale) }
+    })
+    2 -> listOf(MatrixTransformation { timeUs ->
+        val t = timeUs / 1_000_000.0
+        Matrix().apply {
+            setScale(1.06f, 1.06f)
+            postTranslate(0.02f * kotlin.math.sin(t * 37).toFloat(), 0.02f * kotlin.math.cos(t * 29).toFloat())
+        }
+    })
+    3 -> listOf(Contrast(0.2f), HslAdjustment.Builder().adjustSaturation(-15f).build(),
+        RgbAdjustment.Builder().setRedScale(1.08f).setBlueScale(0.92f).build())
+    4 -> listOf(RgbAdjustment.Builder().setRedScale(1.15f).setBlueScale(0.85f).build())
+    5 -> listOf(RgbAdjustment.Builder().setRedScale(0.88f).setBlueScale(1.15f).build())
+    6 -> listOf(HslAdjustment.Builder().adjustSaturation(30f).build(), Contrast(0.1f))
+    else -> emptyList()
 }
 
 fun mediaItem(clip: Clip): MediaItem = MediaItem.Builder()
