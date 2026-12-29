@@ -73,4 +73,10 @@
     <string name="run_ai">تحسين بالذكاء الاصطناعي</string>
     <string name="save">حفظ في المعرض</string>
     <string name="working">جارٍ التحسين</string>
+    <string name="font">الخط</string>
+    <string name="color">اللون</string>
+    <string name="style">الزخرفة</string>
+    <string name="position">الموضع</string>
+    <string name="subtitles">ترجمة</string>
+    <string name="add_subtitle">+ إضافة سطر ترجمة</string>
 </resources>

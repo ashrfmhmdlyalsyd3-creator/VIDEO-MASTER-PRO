@@ -111,7 +111,7 @@ class EnhanceVideoActivity : ComponentActivity() {
             val factor = floatArrayOf(1f, 0.5f, 2.5f)[mode.selectedItemPosition]
             val target = sizes[quality.selectedItemPosition]
             val project = Project("enhance", "enhance").apply { clips.add(current.copy(sharpen = strength)) }
-            val composition = composition(project, target, 0, false) ?: return@button
+            val composition = composition(this, project, target, 0, false) ?: return@button
             release()
             runExport(composition, false, (sourceBitrate(current) * factor).toInt(), true) { show() }
         })
@@ -138,7 +138,7 @@ class EnhanceVideoActivity : ComponentActivity() {
         val project = Project("preview", "preview").apply { clips.add(item) }
         val source = minOf(current.width, current.height)
         val (width, height) = outputSize(project, minOf(source - source % 2, 1080))
-        newPlayer.setVideoEffects(videoEffects(item, width, height))
+        newPlayer.setVideoEffects(videoEffects(this, item, width, height))
         newPlayer.setMediaItem(mediaItem(item))
         newPlayer.prepare()
         newPlayer.playWhenReady = true

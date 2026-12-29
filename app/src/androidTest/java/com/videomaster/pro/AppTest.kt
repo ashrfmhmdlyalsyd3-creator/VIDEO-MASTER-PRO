@@ -42,7 +42,9 @@ class AppTest {
     @Test fun exportsWithEveryEffect() {
         val clip = sample()
         val project = Project("t", "t")
-        for (effect in 0..6) project.clips.add(clip.copy(startMs = 0, endMs = 500, effect = effect, sharpen = 0.6f, text = "اختبار"))
+        for (i in FILTERS.indices) project.clips.add(clip.copy(endMs = 300, filter = i, effect = i % EFFECTS.size,
+            sharpen = 0.3f, text = "اختبار", style = i % TEXT_STYLES.size, color = i % TEXT_COLORS.size, font = i % FONTS.size))
+        project.clips.add(clip.copy(endMs = 1500, cues = listOf(Cue(200, 700, "مرحبا"), Cue(900, 1400, "Hello"))))
         project.clips.add(clip.copy(endMs = 1000, speed = 2f, filter = 1, brightness = 0.1f, saturation = 20f))
         val output = File(context.cacheDir, "test.mp4")
         output.delete()
@@ -56,9 +58,9 @@ class AppTest {
                     latch.countDown()
                 }
             }).build()
-            transformer.start(composition(project, 360, 0, false)!!, output.absolutePath)
+            transformer.start(composition(context, project, 360, 0, false)!!, output.absolutePath)
         }
-        assertTrue("export timed out", latch.await(240, TimeUnit.SECONDS))
+        assertTrue("export timed out", latch.await(400, TimeUnit.SECONDS))
         assertNull(error?.cause?.toString(), error)
         assertTrue(output.length() > 1000)
     }
@@ -66,7 +68,7 @@ class AppTest {
     @Test fun screenshots() {
         val project = Project("demo", "demo")
         val clip = sample()
-        project.clips.add(clip)
+        project.clips.add(clip.copy(text = "مرحبًا بكم", style = 5, color = 1, font = 3))
         project.clips.add(clip.copy(startMs = 1000))
         project.save(context)
         fun shot(name: String, intent: Intent) {

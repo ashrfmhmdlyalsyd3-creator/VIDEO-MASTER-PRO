@@ -26,6 +26,13 @@ jobs:
         with:
           path: ~/.android/debug.keystore
           key: debug-keystore-v1
+      - name: Arabic fonts (SIL Open Font License)
+        run: |
+          mkdir -p app/src/main/assets/fonts && cd app/src/main/assets/fonts
+          for f in lalezar/Lalezar-Regular amiri/Amiri-Bold arefruqaa/ArefRuqaa-Bold rakkas/Rakkas-Regular katibeh/Katibeh-Regular jomhuria/Jomhuria-Regular; do
+            curl -fsSL -o "$(basename $f).ttf" "https://raw.githubusercontent.com/google/fonts/main/ofl/$f.ttf"
+            curl -fsSL -o "OFL-$(dirname $f).txt" "https://raw.githubusercontent.com/google/fonts/main/ofl/$(dirname $f)/OFL.txt"
+          done
       - name: Sample video for tests
         run: |
           sudo apt-get install -y ffmpeg >/dev/null || (sudo apt-get update && sudo apt-get install -y ffmpeg)
@@ -61,4 +68,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk VideoMasterPro.apk
-          gh release create "v0.2-build${{ github.run_number }}" VideoMasterPro.apk --title "VIDEO MASTER PRO 0.2 (test)" --notes "Test build, tested on an emulator only." --latest
+          gh release create "v0.3-build${{ github.run_number }}" VideoMasterPro.apk --title "VIDEO MASTER PRO 0.3 (test)" --notes "Test build, tested on an emulator only." --latest

@@ -5,6 +5,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
+data class Cue(val startMs: Long, val endMs: Long, val text: String)
+
 data class Clip(
     var uri: String,
     var startMs: Long,
@@ -21,7 +23,12 @@ data class Clip(
     var text: String = "",
     var muted: Boolean = false,
     var sharpen: Float = 0f,
-    var effect: Int = 0
+    var effect: Int = 0,
+    var color: Int = 0,
+    var style: Int = 0,
+    var font: Int = 0,
+    var position: Int = 0,
+    var cues: List<Cue> = emptyList()
 )
 
 class Project(val id: String, var name: String) {
@@ -38,7 +45,9 @@ class Project(val id: String, var name: String) {
                 .put("brightness", c.brightness.toDouble()).put("contrast", c.contrast.toDouble())
                 .put("saturation", c.saturation.toDouble()).put("filter", c.filter)
                 .put("text", c.text).put("muted", c.muted)
-                .put("sharpen", c.sharpen.toDouble()).put("effect", c.effect))
+                .put("sharpen", c.sharpen.toDouble()).put("effect", c.effect)
+                .put("color", c.color).put("style", c.style).put("font", c.font).put("position", c.position)
+                .put("cues", JSONArray(c.cues.map { JSONObject().put("s", it.startMs).put("e", it.endMs).put("t", it.text) })))
         }
         val json = JSONObject().put("name", name).put("ratio", ratio.toDouble()).put("clips", array)
         music?.let { json.put("music", it) }
@@ -75,7 +84,11 @@ class Project(val id: String, var name: String) {
                     o.getDouble("brightness").toFloat(), o.getDouble("contrast").toFloat(),
                     o.getDouble("saturation").toFloat(), o.getInt("filter"),
                     o.getString("text"), o.getBoolean("muted"),
-                    o.optDouble("sharpen", 0.0).toFloat(), o.optInt("effect", 0)))
+                    o.optDouble("sharpen", 0.0).toFloat(), o.optInt("effect", 0),
+                    o.optInt("color"), o.optInt("style"), o.optInt("font"), o.optInt("position"),
+                    o.optJSONArray("cues")?.let { a ->
+                        (0 until a.length()).map { a.getJSONObject(it) }.map { Cue(it.getLong("s"), it.getLong("e"), it.getString("t")) }
+                    } ?: emptyList()))
             }
             return project
         }

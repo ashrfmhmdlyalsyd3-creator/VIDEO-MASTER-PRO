@@ -2,7 +2,9 @@
 
 package com.videomaster.pro
 
+import android.app.AlertDialog
 import android.content.Intent
+import android.text.InputType
 import android.graphics.Color
 import android.graphics.Typeface
 import android.net.Uri
@@ -55,7 +57,7 @@ class MainActivity : ComponentActivity() {
     private val pickForAudio = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val clip = uri?.let { readClip(it) } ?: return@registerForActivityResult
         val temp = Project("audio", "audio").apply { clips.add(clip) }
-        composition(temp, 360, 0, true)?.let { runExport(it, true) {} }
+        composition(this, temp, 360, 0, true)?.let { runExport(it, true) {} }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -108,7 +110,7 @@ class MainActivity : ComponentActivity() {
             gravity = Gravity.CENTER
             background = accent(20)
             addView(ImageView(context).apply { setImageResource(R.drawable.ic_plus) }, LinearLayout.LayoutParams(dp(52), dp(52)))
-            addView(label(getString(R.string.new_project), 18f))
+            addView(label(getString(R.string.new_project), 18f).apply { gravity = Gravity.CENTER })
             setOnClickListener { newProject(0) }
         }
         page.addView(create, LinearLayout.LayoutParams(MATCH, dp(140)).apply { bottomMargin = dp(10) })
@@ -167,18 +169,96 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun templates() {
-        val names = listOf(R.string.t_reel, R.string.t_cinema, R.string.t_classic, R.string.t_vivid).map { getString(it) }
-        choose(R.string.templates, names) { newProject(it + 1) }
+        val list = column().apply { setPadding(dp(12), dp(12), dp(12), dp(12)) }
+        val popup = AlertDialog.Builder(this).setTitle(R.string.templates)
+            .setView(ScrollView(this).apply { addView(list) }).setNegativeButton(R.string.cancel, null).create()
+        TEMPLATES.withIndex().chunked(2).forEach { pair ->
+            val line = LinearLayout(this)
+            pair.forEach { (index, item) ->
+                val card = label(item.name.title(), 17f).apply {
+                    gravity = Gravity.CENTER
+                    background = accent(14)
+                    setOnClickListener { popup.dismiss(); newProject(index + 1) }
+                }
+                line.addView(card, LinearLayout.LayoutParams(0, dp(72), 1f).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) })
+            }
+            list.addView(line)
+        }
+        popup.show()
     }
 
     private fun applyTemplate(target: Project) {
-        when (template) {
-            1 -> { target.ratio = 9f / 16f; target.clips.forEach { it.effect = 1 } }
-            2 -> { target.ratio = 16f / 9f; target.clips.forEach { it.effect = 3 } }
-            3 -> { target.ratio = 4f / 5f; target.clips.forEach { it.filter = 1; it.contrast = 0.15f } }
-            4 -> { target.ratio = 1f; target.clips.forEach { it.effect = 6 } }
+        TEMPLATES.getOrNull(template - 1)?.let { t ->
+            target.ratio = t.ratio
+            target.clips.forEach {
+                it.filter = t.filter
+                it.effect = t.effect
+                it.color = t.color
+                it.style = t.style
+                it.font = t.font
+            }
         }
         template = 0
+    }
+
+    private fun textEditor(clip: Clip) {
+        val box = column().apply { setPadding(dp(16), dp(8), dp(16), dp(8)) }
+        val input = EditText(this).apply { setText(clip.text) }
+        box.addView(input)
+        fun spinner(title: Int, items: List<Named>, selection: Int): Spinner {
+            box.addView(label(getString(title), 13f, Color.GRAY))
+            val spinner = Spinner(this)
+            spinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, items.map { it.title() })
+            spinner.setSelection(selection.coerceIn(0, items.lastIndex))
+            box.addView(spinner)
+            return spinner
+        }
+        val font = spinner(R.string.font, FONTS.map { it.first }, clip.font)
+        val color = spinner(R.string.color, TEXT_COLORS.map { it.first }, clip.color)
+        val style = spinner(R.string.style, TEXT_STYLES, clip.style)
+        val position = spinner(R.string.position, POSITIONS, clip.position)
+        dialog(R.string.text, ScrollView(this).apply { addView(box) }) {
+            edit {
+                clip.text = input.text.toString()
+                clip.font = font.selectedItemPosition
+                clip.color = color.selectedItemPosition
+                clip.style = style.selectedItemPosition
+                clip.position = position.selectedItemPosition
+            }
+        }
+    }
+
+    /** Lists the clip's subtitles; a new one starts where the player is paused. */
+    private fun subtitles(clip: Clip) {
+        player?.pause()
+        val at = clip.startMs + (player?.currentPosition ?: 0L)
+        val names = listOf(getString(R.string.add_subtitle)) +
+            clip.cues.map { "%.1f - %.1f  %s".format(it.startMs / 1000f, it.endMs / 1000f, it.text) }
+        choose(R.string.subtitles, names) { if (it == 0) cueEditor(clip, null, at) else cueEditor(clip, clip.cues[it - 1], at) }
+    }
+
+    private fun cueEditor(clip: Clip, cue: Cue?, at: Long) {
+        val box = column().apply { setPadding(dp(16), dp(8), dp(16), dp(8)) }
+        fun field(title: Int, value: String, numeric: Boolean): EditText {
+            box.addView(label(getString(title), 13f, Color.GRAY))
+            val input = EditText(this).apply { setText(value) }
+            if (numeric) input.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            box.addView(input)
+            return input
+        }
+        val text = field(R.string.text, cue?.text ?: "", false)
+        val start = field(R.string.start, ((cue?.startMs ?: at) / 1000f).toString(), true)
+        val end = field(R.string.end, ((cue?.endMs ?: minOf(at + 3000, clip.endMs)) / 1000f).toString(), true)
+        val builder = AlertDialog.Builder(this).setTitle(R.string.subtitles).setView(box)
+            .setPositiveButton(R.string.ok) { _, _ ->
+                val from = ((start.text.toString().toFloatOrNull() ?: 0f) * 1000).toLong()
+                val to = ((end.text.toString().toFloatOrNull() ?: 0f) * 1000).toLong()
+                if (text.text.isBlank() || to - from < 200) toast(R.string.too_short)
+                else edit { clip.cues = (clip.cues.filter { it !== cue } + Cue(from, to, text.text.toString())).sortedBy { it.startMs } }
+            }
+            .setNegativeButton(R.string.cancel, null)
+        if (cue != null) builder.setNeutralButton(R.string.delete) { _, _ -> edit { clip.cues = clip.cues.filter { it !== cue } } }
+        builder.show()
     }
 
     private fun showEditor() {
@@ -194,7 +274,20 @@ class MainActivity : ComponentActivity() {
         root.addView(top)
 
         val view = PlayerView(this)
-        root.addView(view, LinearLayout.LayoutParams(MATCH, 0, 1f).apply { topMargin = dp(8) })
+        val stage = FrameLayout(this)
+        stage.addView(view, FrameLayout.LayoutParams(MATCH, MATCH))
+        val caption = label("", 18f).apply { setShadowLayer(8f, 0f, 0f, Color.BLACK); gravity = Gravity.CENTER }
+        stage.addView(caption, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM).apply { bottomMargin = dp(80) })
+        root.addView(stage, LinearLayout.LayoutParams(MATCH, 0, 1f).apply { topMargin = dp(8) })
+        caption.post(object : Runnable {
+            override fun run() {
+                if (!caption.isAttachedToWindow) return
+                val clip = current.clips.getOrNull(selected) ?: return
+                val at = clip.startMs + (player?.currentPosition ?: 0L)
+                caption.text = clip.cues.lastOrNull { at >= it.startMs && at < it.endMs }?.text ?: ""
+                caption.postDelayed(this, 200)
+            }
+        })
         playerView = view
 
         val timeline = LinearLayout(this).apply { layoutDirection = View.LAYOUT_DIRECTION_LTR }
@@ -221,19 +314,16 @@ class MainActivity : ComponentActivity() {
         tool(R.drawable.ic_trim, R.string.trim) { trim(clip) }
         tool(R.drawable.ic_split, R.string.split) { split(clip) }
         tool(R.drawable.ic_effect, R.string.effects) {
-            val names = listOf(R.string.none, R.string.zoom, R.string.shake, R.string.cinema, R.string.warm, R.string.cool, R.string.vivid)
-            choose(R.string.effects, names.map { getString(it) }) { edit { clip.effect = it } }
+            choose(R.string.effects, EFFECTS.map { it.title() }) { edit { clip.effect = it } }
         }
         tool(R.drawable.ic_sharp, R.string.sharpen) {
             slider(R.string.sharpen, 0, 100, (clip.sharpen * 100).roundToInt(), { "$it%" }) { clip.sharpen = it / 100f }
         }
         tool(R.drawable.ic_filter, R.string.filter) {
-            choose(R.string.filter, listOf(R.string.none, R.string.gray, R.string.invert).map { getString(it) }) { edit { clip.filter = it } }
+            choose(R.string.filter, FILTERS.map { it.title() }) { edit { clip.filter = it } }
         }
-        tool(R.drawable.ic_text, R.string.text) {
-            val input = EditText(this).apply { setText(clip.text) }
-            dialog(R.string.text, input) { edit { clip.text = input.text.toString() } }
-        }
+        tool(R.drawable.ic_text, R.string.text) { textEditor(clip) }
+        tool(R.drawable.ic_subtitle, R.string.subtitles) { subtitles(clip) }
         tool(R.drawable.ic_speed, R.string.speed) {
             slider(R.string.speed, 1, 100, (clip.speed * 10).roundToInt(), { "${it / 10f}x" }) { clip.speed = it / 10f }
         }
@@ -264,7 +354,7 @@ class MainActivity : ComponentActivity() {
         val newPlayer = ExoPlayer.Builder(this).build()
         try {
             val (width, height) = outputSize(current, 540)
-            newPlayer.setVideoEffects(videoEffects(clip, width, height))
+            newPlayer.setVideoEffects(videoEffects(this, clip, width, height))
             newPlayer.setMediaItem(mediaItem(clip))
             newPlayer.playbackParameters = PlaybackParameters(clip.speed)
             newPlayer.volume = if (clip.muted) 0f else 1f
@@ -371,7 +461,7 @@ class MainActivity : ComponentActivity() {
     private fun export(shortSide: Int, fps: Int, audioOnly: Boolean) {
         val current = project ?: return
         val composition = try {
-            composition(current, shortSide, fps, audioOnly)
+            composition(this, current, shortSide, fps, audioOnly)
         } catch (e: Exception) {
             return message(getString(R.string.failed), e.message ?: "")
         } ?: return toast(R.string.nothing)

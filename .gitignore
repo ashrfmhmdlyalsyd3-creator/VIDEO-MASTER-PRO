@@ -2,3 +2,4 @@ app/src/main/assets/esrgan.onnx
 app/src/androidTest/assets/
 build/
 .gradle/
+app/src/main/assets/fonts/

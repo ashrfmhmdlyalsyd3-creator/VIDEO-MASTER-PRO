@@ -73,4 +73,10 @@
     <string name="run_ai">Enhance with AI</string>
     <string name="save">Save to gallery</string>
     <string name="working">Enhancing</string>
+    <string name="font">Font</string>
+    <string name="color">Colour</string>
+    <string name="style">Decoration</string>
+    <string name="position">Position</string>
+    <string name="subtitles">Subtitles</string>
+    <string name="add_subtitle">+ Add subtitle line</string>
 </resources>
