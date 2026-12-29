@@ -1,0 +1,79 @@
+package com.videomaster.pro
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+data class Clip(
+    var uri: String,
+    var startMs: Long,
+    var endMs: Long,
+    val durationMs: Long,
+    val width: Int,
+    val height: Int,
+    var speed: Float = 1f,
+    var rotation: Int = 0,
+    var brightness: Float = 0f,
+    var contrast: Float = 0f,
+    var saturation: Float = 0f,
+    var filter: Int = 0,
+    var text: String = "",
+    var muted: Boolean = false
+)
+
+class Project(val id: String, var name: String) {
+    val clips = mutableListOf<Clip>()
+    var ratio = 0f // 0 = same as first clip
+    var music: String? = null
+
+    fun save(context: Context) {
+        val array = JSONArray()
+        clips.forEach { c ->
+            array.put(JSONObject()
+                .put("uri", c.uri).put("start", c.startMs).put("end", c.endMs).put("duration", c.durationMs)
+                .put("w", c.width).put("h", c.height).put("speed", c.speed.toDouble()).put("rotation", c.rotation)
+                .put("brightness", c.brightness.toDouble()).put("contrast", c.contrast.toDouble())
+                .put("saturation", c.saturation.toDouble()).put("filter", c.filter)
+                .put("text", c.text).put("muted", c.muted))
+        }
+        val json = JSONObject().put("name", name).put("ratio", ratio.toDouble()).put("clips", array)
+        music?.let { json.put("music", it) }
+        // Write to a temp file first so a crash cannot corrupt the saved project.
+        val temp = File(dir(context), "$id.tmp")
+        temp.writeText(json.toString())
+        temp.renameTo(File(dir(context), "$id.json"))
+    }
+
+    companion object {
+        private fun dir(context: Context) = File(context.filesDir, "projects").apply { mkdirs() }
+
+        fun delete(context: Context, id: String) {
+            File(dir(context), "$id.json").delete()
+        }
+
+        fun all(context: Context): List<Project> =
+            (dir(context).listFiles() ?: emptyArray<File>())
+                .filter { it.extension == "json" }
+                .sortedByDescending { it.lastModified() }
+                .mapNotNull { runCatching { load(it) }.getOrNull() }
+
+        private fun load(file: File): Project {
+            val json = JSONObject(file.readText())
+            val project = Project(file.nameWithoutExtension, json.getString("name"))
+            project.ratio = json.getDouble("ratio").toFloat()
+            project.music = if (json.has("music")) json.getString("music") else null
+            val array = json.getJSONArray("clips")
+            for (i in 0 until array.length()) {
+                val o = array.getJSONObject(i)
+                project.clips.add(Clip(
+                    o.getString("uri"), o.getLong("start"), o.getLong("end"), o.getLong("duration"),
+                    o.getInt("w"), o.getInt("h"), o.getDouble("speed").toFloat(), o.getInt("rotation"),
+                    o.getDouble("brightness").toFloat(), o.getDouble("contrast").toFloat(),
+                    o.getDouble("saturation").toFloat(), o.getInt("filter"),
+                    o.getString("text"), o.getBoolean("muted")))
+            }
+            return project
+        }
+    }
+}
