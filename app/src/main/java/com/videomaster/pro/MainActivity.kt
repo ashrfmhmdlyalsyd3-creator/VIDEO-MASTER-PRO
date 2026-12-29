@@ -224,7 +224,7 @@ class MainActivity : ComponentActivity() {
 
     private fun split(clip: Clip) {
         val at = clip.startMs + (player?.currentPosition ?: 0L)
-        if (at - clip.startMs < 200 || clip.endMs - at < 200) return toast(R.string.short)
+        if (at - clip.startMs < 200 || clip.endMs - at < 200) return toast(R.string.too_short)
         edit {
             project?.clips?.add(selected + 1, clip.copy(startMs = at))
             clip.endMs = at
@@ -251,7 +251,7 @@ class MainActivity : ComponentActivity() {
         dialog(R.string.trim, box) {
             val from = start.progress * 100L
             val to = if (end.progress == max) clip.durationMs else end.progress * 100L
-            if (to - from < 200) toast(R.string.short)
+            if (to - from < 200) toast(R.string.too_short)
             else edit { clip.startMs = from; clip.endMs = to }
         }
     }

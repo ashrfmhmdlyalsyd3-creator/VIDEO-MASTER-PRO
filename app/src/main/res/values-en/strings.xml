@@ -37,7 +37,7 @@
     <string name="exporting">Exporting</string>
     <string name="saved">Saved to gallery</string>
     <string name="failed">Export failed</string>
-    <string name="short">Clip too short for this</string>
+    <string name="too_short">Clip too short for this</string>
     <string name="nothing">No audio to export</string>
     <string name="bad_file">Could not read file</string>
 </resources>

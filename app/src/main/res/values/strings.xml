@@ -37,7 +37,7 @@
     <string name="exporting">جارٍ التصدير</string>
     <string name="saved">تم الحفظ في المعرض</string>
     <string name="failed">فشل التصدير</string>
-    <string name="short">المقطع قصير جدًا لهذه العملية</string>
+    <string name="too_short">المقطع قصير جدًا لهذه العملية</string>
     <string name="nothing">لا يوجد صوت للتصدير</string>
     <string name="bad_file">تعذر قراءة الملف</string>
 </resources>
